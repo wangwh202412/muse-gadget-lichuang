@@ -136,6 +136,35 @@ Muse account it is paired with.
 
 ## Version history
 
+### v1.2.0 (2026-11-29)
+
+Added:
+- TF card: SD mount (FAT32), on-device file browser + HTTP file server
+  (:8080, full web file manager: create / delete / rename / text edit /
+  format)
+- TF image viewer: JPEG fullscreen (S3 ROM decoder, aspect-fit); PNG
+  streaming decode (zlib inflate, row-by-row to RGB565)
+- TF MP3 player: minimp3, playlist (same directory), prev / next /
+  pause, progress bar, volume shared with the system volume; long
+  song names scroll circularly (list and player)
+- Web multi-file upload: select several files at once, progress bar
+  (bytes / total / percent) + file list
+- Song-name glyphs: 36 extra glyphs (traditional / rare hanzi,
+  Cyrillic, Greek), all 162 song names render
+
+Fixed:
+- PNG open crash: miniz tinfl's Huffman decoding corrupted the PSRAM
+  heap; switched to espressif/zlib inflate; the original and two more
+  PNGs open
+- HTTP page first-load stack overflow reboot: h_browse's 5.9 KB of
+  locals moved to PSRAM
+- Batch upload HTTP 500: SD DMA buffer halved (TF_CHUNK 4096 -> 2048)
+- Duplicate upload card on the web page: removed a stray re-send
+- Muse realtime calls: echo-guard timings relaxed; 5 complete turns,
+  0 cancelled
+- Long song names squeezed together: list row width constrained +
+  circular scroll; player name scroll fixed
+
 ### v1.1.0 (2026-11-26)
 
 Added:

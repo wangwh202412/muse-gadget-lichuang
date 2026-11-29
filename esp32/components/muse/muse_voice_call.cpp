@@ -224,7 +224,7 @@ static char s_cancel[MUSE_VC_TURN_ID_MAX];
 static uint32_t s_st;                /* status bits (session's copy) */
 static int64_t s_wall_offset_ms;
 static bool s_wall_known;
-static uint32_t s_bad_lines, s_bad_audio, s_dropped_audio, s_frames_out;
+static uint32_t s_bad_lines, s_bad_audio, s_dropped_audio, s_frames_out, s_gate_dropped;
 
 static int64_t now_us(void)
 {
@@ -475,11 +475,12 @@ static bool run(uint32_t acts, bool allow_stop_drain = true)
         } else {
             strlcpy(why, muse_vc_end_caption(s_call.reason), sizeof(why));
         }
+        uint32_t mic_bytes = s_in_written.load() - s_in_from;   /* mic audio this call fed in */
         ESP_LOGI(TAG, "call %s ended: %s after %.1fs; %u audio frames played, %u dropped, %u bad audio, "
-                      "%u bad lines, %u long lines skipped",
+                      "%u bad lines, %u long lines skipped, %u mic bytes, %u gate-dropped",
                  s_call.call_id, muse_vc_end_caption(s_call.reason), (now - s_call.start_us) / 1e6,
                  (unsigned)s_frames_out, (unsigned)s_dropped_audio, (unsigned)s_bad_audio, (unsigned)s_bad_lines,
-                 (unsigned)s_lines.skipped);
+                 (unsigned)s_lines.skipped, (unsigned)mic_bytes, (unsigned)s_gate_dropped);
         s_media_id = s_end_id = 0;
         emit(MUSE_VOICE_CALL_EV_ENDED, why);
     }
@@ -802,7 +803,8 @@ static void play(const muse_vc_event_t &ev, int64_t now)
             return;
         }
         if (verdict == MUSE_VC_GATE_DROP) {
-            return;   /* stale, unattributed, or no new turn to answer */
+            s_gate_dropped++;   /* reply audio the gate refused: stale or unattributed */
+            return;
         }
     }
     bool audible;
@@ -864,6 +866,7 @@ static void on_line(void *ctx, const char *line, size_t len)
     bool captions = !s_ptt || muse_vc_reply_gate_captions(s_gate);
     switch (ev.kind) {
     case MUSE_VC_EV_RESPONSE_CREATED:
+        ESP_LOGI(TAG, "response created");
         s_reply[0] = '\0';
         break;
     case MUSE_VC_EV_REPLY_TEXT:
@@ -873,11 +876,13 @@ static void on_line(void *ctx, const char *line, size_t len)
         break;
     case MUSE_VC_EV_REPLY_DONE:
         if (before && captions) {
+            ESP_LOGI(TAG, "reply done: %zu chars", ev.text.n);
             emit_caption(MUSE_VOICE_CALL_EV_REPLY, ev.text);
         }
         break;
     case MUSE_VC_EV_USER_TEXT:
         if (before) {
+            ESP_LOGI(TAG, "heard: %zu chars", ev.text.n);
             emit_caption(MUSE_VOICE_CALL_EV_HEARD, ev.text);
         }
         break;
@@ -1095,7 +1100,7 @@ static bool begin_call(uint32_t gen)
     s_acts = 0;
     s_drop = false;
     s_end_was_sent = s_end_final = false;
-    s_bad_lines = s_bad_audio = s_dropped_audio = s_frames_out = 0;
+    s_bad_lines = s_bad_audio = s_dropped_audio = s_frames_out = s_gate_dropped = 0;
     char path[96];
     snprintf(path, sizeof(path), "/voice/realtime?call_id=%s", id);
     s_media_id = muse_session_call_open(true, path, "application/x-ndjson; charset=utf-8", admission, false);

@@ -412,6 +412,21 @@ menu "Muse"
             The sensor is powered
             down after each frame, so it holds no DMA while idle.
 
+    config MUSE_LICHUANG_SD
+        bool "Lichuang ESP32-S3 TF card file browser + HTTP server"
+        depends on MUSE_BOARD_LICHUANG_DEV && SPIRAM
+        default n
+        help
+            Mount the lichuang-dev board's TF card (SDMMC 1-bit:
+            CLK 47, CMD 48, D0 21) at /sdcard and add a TF tile
+            that browses it, with a switch that starts an HTTP
+            file server on port 8080 so a computer on the same
+            LAN can browse, download and upload files from a
+            browser. Directory entries, transfer buffers and the
+            mount monitor task live in PSRAM; the only internal
+            RAM is the HTTP server task's 8 KB stack, taken only
+            while the server is switched on.
+
     config MUSE_PHOTO_NOTES
         bool "Photo with voice notes"
         depends on (MUSE_WATCHER_CAMERA || MUSE_LICHUANG_CAMERA) && MUSE_HATCH

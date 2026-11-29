@@ -113,3 +113,15 @@ CONFIG_HOMEHUB_SETUP_TASKS_IN_PSRAM=y
 # Link command and the Xiaozhi MCP camera tool (QVGA RGB565, PSRAM,
 # software JPEG).
 CONFIG_MUSE_LICHUANG_CAMERA=y
+
+# TF card: SDMMC 1-bit mount at /sdcard plus the TF tile and its HTTP
+# file server (port 8080). Directory entries, transfer buffers and
+# the mount monitor task are PSRAM; only the HTTP server task's 8 KB
+# stack is internal RAM, taken while the server is switched on.
+CONFIG_MUSE_LICHUANG_SD=y
+
+# FATFS: long file names in the heap, GBK code page and UTF-8 API
+# encoding, so Chinese file names on the TF card round-trip intact.
+CONFIG_FATFS_LFN_HEAP=y
+CONFIG_FATFS_CODEPAGE_936=y
+CONFIG_FATFS_API_ENCODING_UTF_8=y

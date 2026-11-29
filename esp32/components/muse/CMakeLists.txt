@@ -78,6 +78,11 @@ if(CONFIG_MUSE_ENABLED)
     if(CONFIG_MUSE_XIAOZHI_PAGE)
         list(APPEND srcs "muse_xiaozhi.c")
     endif()
+    if(CONFIG_MUSE_LICHUANG_SD)
+        list(APPEND srcs "muse_tf.c")   # the TF card tile + HTTP file server
+        list(APPEND srcs "muse_tf_media.c")   # on-device JPEG viewer + MP3 player
+        list(APPEND srcs "muse_png.c")   # streamed PNG decoder (muse_tf_media.c)
+    endif()
     if(CONFIG_MUSE_HATCH)
         list(APPEND srcs "muse_chat.c" "muse_account_api.c" "muse_chat_session.cpp" "muse_options_json.c")
         list(APPEND embed "test_reply.mp3")   # muse_hatch_mp3_selftest
@@ -99,6 +104,7 @@ if(CONFIG_MUSE_ENABLED)
     list(APPEND srcs "muse_chat_text.c")
     if(CONFIG_MUSE_CJK_FONT_NOTO)
         list(APPEND srcs "fonts/muse_font_cjk_noto_16.c")   # captions' CJK fallback
+        list(APPEND srcs "fonts/muse_font_cjk_extra_16.c") # TF names' extra glyphs
     elseif(CONFIG_MUSE_CJK_FONT)
         list(APPEND srcs "fonts/muse_font_cjk_16.c")
     endif()
@@ -165,6 +171,9 @@ if(CONFIG_MUSE_ENABLED)
         list(APPEND srcs "boards/board_lichuang_dev.c")
         if(CONFIG_MUSE_LICHUANG_CAMERA)
             list(APPEND srcs "boards/lichuang_camera.c")
+        endif()
+        if(CONFIG_MUSE_LICHUANG_SD)
+            list(APPEND srcs "boards/lichuang_sd.c")
         endif()
     elseif(CONFIG_MUSE_BOARD_ATK_DNESP32S3_BOX)
         list(APPEND srcs "boards/board_atk_dnesp32s3_box.c")
@@ -285,6 +294,7 @@ endif()
 
 set(muse_priv_requires
     esp_timer esp_driver_usb_serial_jtag esp_psram nvs_flash esp_pm esp_event esp_netif
+    esp_rom   # rom/tjpgd.h: the S3 ROM JPEG decoder (muse_tf_media.c)
     bt esp-tls mbedtls esp_app_format esp_http_client network_proxy
     noise_core minimp3 muse_vstream tinyh264 libvpx_vp8 muse_mirror capabilities_registry
     esp_lcd esp_adc esp_driver_i2s esp_driver_ledc esp_driver_spi esp_driver_uart esp_wifi
@@ -299,6 +309,14 @@ list(APPEND muse_priv_requires esp32-camera)
 # The lichuang-dev GC2145 has no JPEG encoder (CONFIG_MUSE_LICHUANG_CAMERA):
 # RGB565 frames are software-encoded with esp_new_jpeg. Same reason as above.
 list(APPEND muse_priv_requires esp_new_jpeg)
+# The lichuang-dev TF card page (CONFIG_MUSE_LICHUANG_SD): HTTP file
+# server. Same reason as above.
+list(APPEND muse_priv_requires esp_http_server)
+# The TF PNG viewer (CONFIG_MUSE_LICHUANG_SD): zlib inflate for the
+# IDAT stream (muse_png.c). Replaced vendored miniz tinfl on
+# 2026-11-29: tinfl's Huffman path corrupted the PSRAM heap on the
+# first call of every Huffman-coded PNG. Same reason as above.
+list(APPEND muse_priv_requires zlib)
 # The P4 camera's JPEG encoder; Kconfig is not loaded yet when requirements expand.
 if(IDF_TARGET STREQUAL "esp32p4")
     list(APPEND muse_priv_requires esp_driver_jpeg)

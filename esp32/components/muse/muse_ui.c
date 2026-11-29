@@ -54,6 +54,9 @@
 #include "muse_xiaozhi.h"
 #endif
 #endif
+#if CONFIG_MUSE_LICHUANG_SD
+#include "muse_tf.h"
+#endif
 #include "muse_link.h"
 #include "muse_mem.h"
 #include "muse_menu.h"
@@ -160,6 +163,9 @@ static lv_obj_t *s_face;
 #if CONFIG_MUSE_XIAOZHI_PAGE
 static lv_obj_t *s_xiaozhi;
 #endif
+#if CONFIG_MUSE_LICHUANG_SD
+static lv_obj_t *s_tf;
+#endif
 
 static void update_tileview_swipe(void)
 {
@@ -179,6 +185,9 @@ static void tile_changed_cb(lv_event_t *e)
     s_face_active = (lv_tileview_get_tile_active(tv) == s_face);
 #if CONFIG_MUSE_XIAOZHI_PAGE
     s_xiaozhi_active = (lv_tileview_get_tile_active(tv) == s_xiaozhi);
+#endif
+#if CONFIG_MUSE_LICHUANG_SD
+    muse_tf_set_active(lv_tileview_get_tile_active(tv) == s_tf);
 #endif
 #if CONFIG_MUSE_LATEST_REPLY
     muse_latest_reply_set_visible(lv_tileview_get_tile_active(tv) == muse_latest_reply_tile());
@@ -214,13 +223,19 @@ static lv_obj_t *s_home;
 static lv_obj_t *s_komari;
 #endif
 #if CONFIG_MUSE_XIAOZHI_PAGE
-#define PAGE_DOTS 5
+#define PAGE_DOTS_BASE 5
 #elif CONFIG_MUSE_KOMARI_PAGE
-#define PAGE_DOTS 4
+#define PAGE_DOTS_BASE 4
 #elif CONFIG_MUSE_LATEST_REPLY || CONFIG_MUSE_HOME_PAGE
-#define PAGE_DOTS 3
+#define PAGE_DOTS_BASE 3
 #else
-#define PAGE_DOTS 2
+#define PAGE_DOTS_BASE 2
+#endif
+/* The TF tile (CONFIG_MUSE_LICHUANG_SD) adds one more page. */
+#if CONFIG_MUSE_LICHUANG_SD
+#define PAGE_DOTS (PAGE_DOTS_BASE + 1)
+#else
+#define PAGE_DOTS PAGE_DOTS_BASE
 #endif
 static lv_obj_t *s_dots[PAGE_DOTS];
 static lv_obj_t *s_wifi_icon;
@@ -1577,19 +1592,31 @@ static void build_screen(void)
          * shows as a different-coloured square around the character. */
         muse_theme_set_style_bg_color(s_face, lv_color_black(), 0);
         lv_obj_set_style_bg_opa(s_face, LV_OPA_COVER, 0);
-        s_settings = lv_tileview_add_tile(s_tv,
+        /* Column right after the face tile: the TF tile goes there
+         * (CONFIG_MUSE_LICHUANG_SD), and settings one further right. */
 #if CONFIG_MUSE_XIAOZHI_PAGE
-            4,
+#define TF_COL 4
 #elif CONFIG_MUSE_KOMARI_PAGE
-            3,
+#define TF_COL 3
 #elif CONFIG_MUSE_LATEST_REPLY
-            2,
+#define TF_COL 2
 #elif CONFIG_MUSE_HOME_PAGE
-            2,
+#define TF_COL 2
 #else
-            1,
+#define TF_COL 1
+#endif
+#if CONFIG_MUSE_LICHUANG_SD
+        s_tf = lv_tileview_add_tile(s_tv, TF_COL, 0, LV_DIR_HOR);
+        muse_tf_build(s_tf);
+#endif
+        s_settings = lv_tileview_add_tile(s_tv,
+#if CONFIG_MUSE_LICHUANG_SD
+            TF_COL + 1,
+#else
+            TF_COL,
 #endif
             0, LV_DIR_LEFT);
+#undef TF_COL
 #if CONFIG_MUSE_HOME_PAGE
         lv_tileview_set_tile(s_tv, s_home, LV_ANIM_OFF);
 #else
@@ -2208,9 +2235,16 @@ static void update_chrome(float now)
         int selected = page ? 2 : lv_tileview_get_tile_active(s_tv) == s_face ? 1 : 0;
 #elif CONFIG_MUSE_HOME_PAGE
 #if CONFIG_MUSE_XIAOZHI_PAGE
+#if CONFIG_MUSE_LICHUANG_SD
+        int selected = page ? 5 : lv_tileview_get_tile_active(s_tv) == s_face ? 3 :
+                       lv_tileview_get_tile_active(s_tv) == s_tf ? 4 :
+                       lv_tileview_get_tile_active(s_tv) == s_xiaozhi ? 2 :
+                       lv_tileview_get_tile_active(s_tv) == s_komari ? 1 : 0;
+#else
         int selected = page ? 4 : lv_tileview_get_tile_active(s_tv) == s_face ? 3 :
                        lv_tileview_get_tile_active(s_tv) == s_xiaozhi ? 2 :
                        lv_tileview_get_tile_active(s_tv) == s_komari ? 1 : 0;
+#endif
 #elif CONFIG_MUSE_KOMARI_PAGE
         int selected = page ? 3 : lv_tileview_get_tile_active(s_tv) == s_face ? 2 :
                        lv_tileview_get_tile_active(s_tv) == s_komari ? 1 : 0;

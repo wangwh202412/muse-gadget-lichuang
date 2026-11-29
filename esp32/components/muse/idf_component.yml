@@ -16,6 +16,9 @@ dependencies:
   idf:
     version: ">=5.5"
   espressif/cjson: "~1.7"
+  # TF PNG viewer (CONFIG_MUSE_LICHUANG_SD): zlib inflate for the IDAT
+  # stream (muse_png.c). Replaced vendored miniz tinfl on 2026-11-29.
+  espressif/zlib: "*"
   # Xiaozhi page (CONFIG_MUSE_XIAOZHI_PAGE): WebSocket client + Opus.
   78/esp-opus-encoder: "~2.3"
   # Lichuang camera (CONFIG_MUSE_LICHUANG_CAMERA): GC2145 driver;

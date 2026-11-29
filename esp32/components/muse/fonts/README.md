@@ -62,6 +62,20 @@ same cell, for CJK punctuation, kana, the 6763 hanzi of GB2312 and the
 fullwidth forms. It has no Hangul, so Korean shows as boxes with it.
 `tools/muse/gen_cjk_noto_font.sh` regenerates it.
 
+`muse_font_cjk_extra_16.c` is a small companion to the Noto font, built in
+with it: Noto Sans SC Medium at 16 px, 4 bpp, holding 36 glyphs the Noto
+font's GB2312 set lacks but TF card file names use — traditional and rare
+hanzi (來 愛 憶 會 親 記 邊 韓 頭 風 佲 咁 尐 尛 沵 爤 聲 蔥 旻), Cyrillic
+(Б С а г д е и р), Greek (ω), the enclosed digit ⒎, em dash and left
+quote, the proportion and arc and diamond symbols, and the small question
+and greater-than forms. The TF page chains it as the Noto font's fallback
+(`muse_tf.c`), so those names render instead of showing boxes. It was
+generated with lv_font_conv 1.5.3 from the same NotoSansSC-Medium.otf the
+Noto script downloads, with `-r` listing exactly those 36 codepoints; the
+command is in the file's header. Combining marks and private-use codepoints
+cannot be drawn by any standard font, so `muse_tf_sanitize_name()` in
+`muse_tf.c` drops them from names shown on the device screen.
+
 Noto Sans SC is by Adobe and Google (https://github.com/notofonts/noto-cjk),
 licensed under the SIL Open Font License, version 1.1. This file is a
 conversion of an unaltered subset of the font.

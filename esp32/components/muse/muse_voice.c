@@ -1434,9 +1434,14 @@ static bool can_record(void)
 
 #if CONFIG_MUSE_REALTIME_VOICE
 /* Calls: how far the speaker runs behind a write, and how long the mic stays
- * shut after Muse's voice stops (these boards have no echo cancellation). */
-#define CALL_SPEAKER_LAG_US 120000
-#define CALL_TAIL_US 300000
+ * shut after Muse's voice stops (these boards have no echo cancellation).
+ * 2026-11-29: a call showed "response done: cancelled" with no audible
+ * reply; 120 ms lag + 300 ms tail is tight if the speaker queue holds more
+ * than ~6 chunks, so the mic can reopen while Muse is still sounding and
+ * the server hears its own reply as an interruption. Widen both; the cost
+ * is a slightly longer pause before the user can interrupt. */
+#define CALL_SPEAKER_LAG_US 250000
+#define CALL_TAIL_US 500000
 #define CALL_END_WAIT_US (20LL * 1000000)   /* hung up: wait this long for the call to wind down */
 #define CALL_RELEASE_US 120000            /* bounded capture lag, as for voice notes */
 

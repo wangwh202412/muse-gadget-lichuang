@@ -56,6 +56,9 @@
 #include "muse_voice.h"
 #include "muse_wifi.h"
 #include "muse_wx_icons.h"
+#if CONFIG_MUSE_LICHUANG_SD
+#include "boards/lichuang_sd.h"
+#endif
 
 static const char *TAG = "muse_home";
 
@@ -134,8 +137,9 @@ static lv_obj_t *mk_label(lv_obj_t *parent, const lv_font_t *font,
  * row was blank), so every icon is a pre-blended RGB565 bitmap in
  * muse_status_icons.h, same technique as the Komari arrows; lit and
  * faint are separate bitmaps, swapped by update_status_icons.
- * Camera and SD stay faint: the camera backend is parked and there
- * is no SD driver yet. */
+ * Camera stays faint: the camera backend is parked. SD follows the
+ * mount state (CONFIG_MUSE_LICHUANG_SD): lit while a card is mounted,
+ * faint otherwise. */
 static lv_obj_t *s_stat[STAT_N];   /* [0] wifi [1] ble [2] speaker [3] mic [4] camera [5] sd */
 
 /* Right-align the icon row against the clock, squeezing the pitch if
@@ -182,7 +186,12 @@ static void update_status_icons(void)
     lv_image_set_src(s_stat[2], vol == 0 ? &stat_spk_mute : &stat_spk_lit);
     lv_image_set_src(s_stat[3], muse_voice_mic_live() ? &stat_mic_lit
                                                       : &stat_mic_faint);
-    /* [4] camera and [5] SD card stay faint (src set at build). */
+    /* [4] camera stays faint (src set at build). */
+#if CONFIG_MUSE_LICHUANG_SD
+    /* [5] SD card: lit while a card is mounted. */
+    lv_image_set_src(s_stat[5], lichuang_sd_mounted() ? &stat_sd_lit
+                                                      : &stat_sd_faint);
+#endif
 }
 
 /* Montserrat has no CJK glyphs, so a plain label font draws Chinese as
