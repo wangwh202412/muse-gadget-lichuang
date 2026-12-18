@@ -41,6 +41,7 @@
 #define MUSE_HOST_MAX 63
 #define MUSE_VM_MAX 63
 #define MUSE_TOKEN_MAX 1023
+#define MUSE_TTS_API_KEY_MAX 127
 
 #define MUSE_MIC_GAIN_MAX 36      /* dB; ES7210 PGA, applied in 3 dB steps */
 
@@ -54,6 +55,7 @@ typedef enum {
     MUSE_SETTING_BLE,
     MUSE_SETTING_HATCH,
     MUSE_SETTING_VOICE_NOTES,
+    MUSE_SETTING_TTS,
 #if CONFIG_MUSE_AVATAR_SYNC
     MUSE_SETTING_AVATAR,
 #endif
@@ -100,6 +102,12 @@ bool muse_settings_ble_on(void);
 /* StopWatch: false selects realtime PTT; true selects voice notes only. */
 bool muse_settings_voice_notes(void);
 void muse_settings_set_voice_notes(bool on);
+/* Reply voice selection and private Volcano credential, stored only in NVS. */
+bool muse_settings_tts_volcano(void);
+bool muse_settings_tts_volcano_key_set(void);
+void muse_settings_tts_volcano_key(char out[MUSE_TTS_API_KEY_MAX + 1]);
+esp_err_t muse_settings_set_tts_volcano(bool enabled);
+esp_err_t muse_settings_set_tts_volcano_key(const char *key);
 #if CONFIG_MUSE_WAKEWORD_ENABLE
 bool muse_settings_wakeword_on(void);   /* hands-free listening opt-in; default off */
 #endif

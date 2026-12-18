@@ -29,6 +29,9 @@ CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_ESPTOOLPY_FLASHSIZE="16MB"
 CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+# USB serial flashing only: one app slot uses the remaining 16 MB flash.
+# This deliberately disables OTA updates and firmware rollback.
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_muse_lichuang_single_app.csv"
 
 # PSRAM is required for the UI, images, voice session and tunnel.
 CONFIG_SPIRAM=y
@@ -53,20 +56,17 @@ CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
 # CPU touches them, and Link and Muse's sessions need the internal RAM.
 CONFIG_MUSE_STATIC_BUFFERS_IN_PSRAM=y
 CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=8
-# Sold to Chinese speakers: captions fall back to a CJK font instead
-# of showing boxes. Noto Sans SC (anti-aliased, GB2312 coverage, about
-# 910 KB) rather than Unifont's 1-bit bitmaps (about 1.2 MB).
+# Sold to Chinese speakers: captions fall back to Unifont's CJK
+# (about 1.2 MB) instead of showing boxes.
 CONFIG_MUSE_CJK_FONT=y
 CONFIG_MUSE_CJK_FONT_NOTO=y
 # Live voice calls with Muse (experimental): tap to call, Muse
 # answers out loud, no TTS key needed. Turn off in menuconfig if the
 # account's VM refuses calls; voice notes keep working either way.
 CONFIG_MUSE_REALTIME_VOICE=y
-# Spoken replies via Volcano TTS (start_tts in muse_chat_session.cpp).
-# The API key is filled in locally on the build machine; never commit it.
-CONFIG_MUSE_TTS_VOLCANO_API_KEY=""
-CONFIG_MUSE_TTS_VOLCANO_RESOURCE_ID="seed-tts-2.0"
-CONFIG_MUSE_TTS_VOLCANO_SPEAKER="zh_female_xiaohe_uranus_bigtts"
+# Offline Chinese TTS (ESP-SR + the dedicated voice_data partition). Volcano
+# credentials are entered by the user in Settings and only stored in device NVS.
+CONFIG_MUSE_TTS_LOCAL=y
 
 # Home page: idle tile with clock, date, Shanghai weather + air quality
 # (Open-Meteo, no key). Boot and idle land on it; sleep unchanged.
@@ -76,8 +76,8 @@ CONFIG_MUSE_HOME_LAT="31.2304"
 CONFIG_MUSE_HOME_LON="121.4737"
 
 # Komari server-status page between the home page and the Muse face.
-# The panel URL is deliberately left empty in this repo: set it in
-# Settings -> Komari (stored in NVS) or fill it in locally.
+# Its first-run panel URL is configured locally in Settings and stored in NVS;
+# no private panel address is shipped in this public board profile.
 CONFIG_MUSE_KOMARI_PAGE=y
 CONFIG_MUSE_KOMARI_URL=""
 
@@ -101,17 +101,10 @@ CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY=y
 CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
 CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
 CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096
-
-# Muse link tasks (VM lookup) get PSRAM stacks via the SDK's own
-# helper; internal RAM's largest block is only ~2-4 KB at runtime,
-# so the 8 KB internal stack allocation failed ("no memory for
-# its task"). Needs FETCH_INSTRUCTIONS + RODATA in PSRAM (set
-# above) so flash writes keep the cache on.
 CONFIG_HOMEHUB_SETUP_TASKS_IN_PSRAM=y
 
-# Camera: GC2145 capture for photo notes, the camera.capture Home
-# Link command and the Xiaozhi MCP camera tool (QVGA RGB565, PSRAM,
-# software JPEG).
+# Camera: GC0308 capture for photo notes, the camera.capture Home
+# Link command and the Xiaozhi MCP camera tool (VGA JPEG, PSRAM).
 CONFIG_MUSE_LICHUANG_CAMERA=y
 
 # TF card: SDMMC 1-bit mount at /sdcard plus the TF tile and its HTTP

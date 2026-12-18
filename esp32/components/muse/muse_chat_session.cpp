@@ -66,6 +66,11 @@
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "esp_tls.h"
+#if CONFIG_MUSE_TTS_LOCAL
+#include "esp_partition.h"
+#include "esp_tts.h"
+#include "esp_tts_voice_xiaole.h"
+#endif
 #include "mbedtls/base64.h"
 #include "network_proxy_tls.h"
 #include "freertos/FreeRTOS.h"
@@ -198,6 +203,11 @@ static QueueHandle_t s_cmds, s_events;
 static StreamBufferHandle_t s_in, s_out;
 static std::atomic<uint32_t> s_gen{0};
 static std::atomic<bool> s_resting{false};
+#if CONFIG_MUSE_TTS_LOCAL
+static esp_tts_handle_t s_local_tts;
+static esp_tts_voice_t *s_local_voice;
+static esp_partition_mmap_handle_t s_local_tts_mmap;
+#endif
 
 /* ---- Connection ---- */
 
@@ -2271,7 +2281,7 @@ static bool volcano_speak(const char *text, int msg_idx, uint32_t gen)
     if (user) cJSON_AddStringToObject(user, "uid", "lichuang-muse-gadget");
     cJSON *rp = cJSON_AddObjectToObject(root, "req_params");
     bool built = rp && cJSON_AddStringToObject(rp, "text", text) &&
-                 cJSON_AddStringToObject(rp, "speaker", CONFIG_MUSE_TTS_VOLCANO_SPEAKER);
+                 cJSON_AddStringToObject(rp, "speaker", "zh_female_xiaohe_uranus_bigtts");
     cJSON *ap = built ? cJSON_AddObjectToObject(rp, "audio_params") : nullptr;
     if (ap) {
         cJSON_AddStringToObject(ap, "format", "mp3");
@@ -2300,9 +2310,11 @@ static bool volcano_speak(const char *text, int msg_idx, uint32_t gen)
         cJSON_free(body);
         return false;
     }
+    char api_key[MUSE_TTS_API_KEY_MAX + 1];
+    muse_settings_tts_volcano_key(api_key);
     esp_http_client_set_header(client, "Content-Type", "application/json");
-    esp_http_client_set_header(client, "X-Api-Key", CONFIG_MUSE_TTS_VOLCANO_API_KEY);
-    esp_http_client_set_header(client, "X-Api-Resource-Id", CONFIG_MUSE_TTS_VOLCANO_RESOURCE_ID);
+    esp_http_client_set_header(client, "X-Api-Key", api_key);
+    esp_http_client_set_header(client, "X-Api-Resource-Id", "seed-tts-2.0");
     char reqid[40];
     uint32_t ra = esp_random(), rb = esp_random(), rc = esp_random(), rd = esp_random();
     snprintf(reqid, sizeof(reqid), "%08lx-%04lx-4%03lx-8%03lx-%04lx%08lx",
@@ -2365,6 +2377,33 @@ static bool volcano_speak(const char *text, int msg_idx, uint32_t gen)
     return ok && got_audio;
 }
 
+#if CONFIG_MUSE_TTS_LOCAL
+/* ESP-TTS produces 16-kHz mono PCM, exactly the format consumed by s_out. */
+static bool local_speak(const char *text, int msg_idx, uint32_t gen)
+{
+    if (!s_local_tts || !esp_tts_parse_chinese(s_local_tts, text)) {
+        return false;
+    }
+    bool audio = false;
+    for (;;) {
+        if (s_gen.load() != gen || s_turn.tts_msg != msg_idx) return false;
+        int samples = 0;
+        short *pcm = esp_tts_stream_play(s_local_tts, &samples, 3);
+        if (!pcm || samples <= 0) break;
+        size_t bytes = (size_t)samples * sizeof(*pcm);
+        while (xStreamBufferSpacesAvailable(s_out) < bytes) {
+            if (s_gen.load() != gen || s_turn.tts_msg != msg_idx) return false;
+            vTaskDelay(pdMS_TO_TICKS(10));
+        }
+        if (xStreamBufferSend(s_out, pcm, bytes, pdMS_TO_TICKS(50)) != bytes) return false;
+        mark(M_AUDIO);
+        s_turn.pcm_out += samples;
+        audio = true;
+    }
+    return audio;
+}
+#endif
+
 /* ---- Turn: speech ---- */
 
 static void start_tts(void)
@@ -2377,10 +2416,9 @@ static void start_tts(void)
         if (m.tts != TTS_QUEUED) {
             continue;
         }
-        /* Local addition (2026-11-22): speak the reply with Volcano TTS when
-         * a key is configured. On failure partway, degrade to the stock
-         * silent pacing below for whatever is left of the message. */
-        if (CONFIG_MUSE_TTS_VOLCANO_API_KEY[0] && s_turn.texts) {
+        /* Both engines share sanitization and the existing PCM queue. A failure
+         * falls back to caption pacing for this message. */
+        if (s_turn.texts) {
             char *clean = static_cast<char *>(heap_caps_malloc(VOLCANO_TEXT_MAX + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
             if (clean) {
                 volcano_sanitize(s_turn.texts + i * TEXT_MAX, clean, VOLCANO_TEXT_MAX + 1);
@@ -2390,18 +2428,31 @@ static void start_tts(void)
                     m.tts = TTS_ACTIVE;
                     s_turn.tts_msg = i;
                     s_turn.silent = false;
-                    s_turn.mp3_len = 0;
-                    s_turn.mp3_ended = false;
-                    s_turn.kbps = 0;
-                    s_turn.down_rate = 0;
-                    mp3dec_init(&s_turn.dec);
-                    ESP_LOGI(TAG, "speaking message %s (%u chars) via Volcano TTS", m.id, (unsigned)m.len);
                     show_reply_start(m);
-                    bool spoke = volcano_speak(clean, i, s_turn.gen);
+                    bool spoke = false;
+                    if (muse_settings_tts_volcano() && muse_settings_tts_volcano_key_set()) {
+                        s_turn.mp3_len = 0;
+                        s_turn.mp3_ended = false;
+                        s_turn.kbps = 0;
+                        s_turn.down_rate = 0;
+                        mp3dec_init(&s_turn.dec);
+                        ESP_LOGI(TAG, "speaking message %s via Volcano TTS", m.id);
+                        spoke = volcano_speak(clean, i, s_turn.gen);
+                        if (spoke) s_turn.mp3_ended = true;  /* decode drains it */
+#if CONFIG_MUSE_TTS_LOCAL
+                    } else {
+                        ESP_LOGI(TAG, "speaking message %s via local TTS", m.id);
+                        spoke = local_speak(clean, i, s_turn.gen);
+                        if (spoke && s_gen.load() == s_turn.gen && s_turn.tts_msg == i) {
+                            m.pcm_end = s_turn.pcm_out;
+                            m.pcm_frames = m.pcm_end - m.pcm_start;
+                            m.tts = TTS_FINISHED;
+                            s_turn.tts_msg = -1;
+                        }
+#endif
+                    }
                     heap_caps_free(clean);
-                    if (spoke) {
-                        s_turn.mp3_ended = true;   /* decode() drains the rest, then finishes */
-                    } else if (s_gen.load() == s_turn.gen && s_turn.tts_msg == i) {
+                    if (!spoke && s_gen.load() == s_turn.gen && s_turn.tts_msg == i) {
                         size_t shown = CAPTION_LEN(s_turn.texts + i * TEXT_MAX);
                         s_turn.silent = true;
                         s_turn.mp3_len = 0;
@@ -2409,7 +2460,7 @@ static void start_tts(void)
                         if (m.pcm_frames < s_turn.pcm_out - m.pcm_start) {
                             m.pcm_frames = s_turn.pcm_out - m.pcm_start;
                         }
-                    } else if (s_turn.tts_msg == i) {
+                    } else if (!spoke && s_turn.tts_msg == i) {
                         m.tts = TTS_FINISHED;
                         s_turn.tts_msg = -1;
                     }
@@ -3115,6 +3166,31 @@ static void drain_out(void)
     }
 }
 
+#if CONFIG_MUSE_TTS_LOCAL
+static void local_tts_init(void)
+{
+    const esp_partition_t *part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA,
+                                                             ESP_PARTITION_SUBTYPE_ANY, "voice_data");
+    const void *data = nullptr;
+    if (!part || esp_partition_mmap(part, 0, part->size, ESP_PARTITION_MMAP_DATA,
+                                    &data, &s_local_tts_mmap) != ESP_OK) {
+        ESP_LOGE(TAG, "local TTS voice_data partition unavailable");
+        return;
+    }
+    s_local_voice = esp_tts_voice_set_init(&esp_tts_voice_xiaole, const_cast<void *>(data));
+    s_local_tts = s_local_voice ? esp_tts_create(s_local_voice) : nullptr;
+    if (!s_local_tts) {
+        ESP_LOGE(TAG, "local TTS initialization failed");
+        if (s_local_voice) esp_tts_voice_set_free(s_local_voice);
+        s_local_voice = nullptr;
+        esp_partition_munmap(s_local_tts_mmap);
+        s_local_tts_mmap = 0;
+    } else {
+        ESP_LOGI(TAG, "local Chinese TTS ready");
+    }
+}
+#endif
+
 extern "C" void muse_hatch_start(void)
 {
     if (s_cmds) {
@@ -3160,6 +3236,9 @@ extern "C" void muse_hatch_start(void)
         if (!s.line) lines = false;
     }
     s_turn.tts_msg = -1;
+#if CONFIG_MUSE_TTS_LOCAL
+    local_tts_init();
+#endif
 #if CONFIG_MUSE_REALTIME_VOICE
     muse_voice_call_init();   /* calls stay unavailable if it fails; notes still work */
 #endif

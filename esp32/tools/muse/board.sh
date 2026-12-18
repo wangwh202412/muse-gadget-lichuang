@@ -169,18 +169,15 @@ mosaico_bundle() {
     echo "System Update bundle: $B/muse-gadget-system-update.irisfw"
 }
 if [ "$cmd" = build ]; then
-    # Boards share managed_components/ with each other and with the Link build,
-    # so build one at a time. Each resolves a different dependency set, and the
-    # component manager fails partway through pruning the last one's (lvgl), so
-    # start clean and leave nothing behind. Something on the host (an indexer)
-    # can recreate files mid-delete, so retry.
+    # Set MUSE_SKIP_COMPONENT_CLEAN=1 to preserve managed_components and
+    # dependencies.lock (useful for a local validation build with pinned deps).
     clean() { for _ in 1 2 3; do rm -rf managed_components dependencies.lock 2>/dev/null && return; sleep 1; done; }
-    clean
+    if [ -z "${MUSE_SKIP_COMPONENT_CLEAN:-}" ]; then clean; fi
     idf.py ${preview:-} -B $B -DIDF_TARGET=$target ${iris:-} -DSDKCONFIG=$B/sdkconfig \
         -DSDKCONFIG_DEFAULTS="$defaults" \
         build > $log 2>&1; rc=$?
     [ $rc -eq 0 ] && [ -n "${iris:-}" ] && { mosaico_bundle || rc=$?; }
-    clean
+    if [ -z "${MUSE_SKIP_COMPONENT_CLEAN:-}" ]; then clean; fi
     grep -E "error:|undefined reference" $log | head -20
     tail -3 $log
     exit $rc

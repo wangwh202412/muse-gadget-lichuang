@@ -52,6 +52,8 @@ static struct {
     char host[MUSE_HOST_MAX + 1];
     char vm[MUSE_VM_MAX + 1];
     char token[MUSE_TOKEN_MAX + 1];
+    bool tts_volcano;
+    char tts_key[MUSE_TTS_API_KEY_MAX + 1];
 } s = {
     .volume = CONFIG_MUSE_DEFAULT_VOLUME,
     .speaker_on = true,
@@ -195,6 +197,10 @@ esp_err_t muse_settings_init(void)
     load_str("host", s.host, sizeof(s.host));
     load_str("vm", s.vm, sizeof(s.vm));
     load_str("token", s.token, sizeof(s.token));
+    if (nvs_get_u8(s_nvs, "tts_volcano", &b) == ESP_OK) {
+        s.tts_volcano = b != 0;
+    }
+    load_str("tts_key", s.tts_key, sizeof(s.tts_key));
 
     s.volume = clampi(s.volume, 0, 100);
     s.mic_gain = clampi(s.mic_gain, 0, MUSE_MIC_GAIN_MAX);
@@ -285,6 +291,50 @@ void muse_settings_set_voice_notes(bool on)
     atomic_store(&s_voice_notes, on);
     save_u8("voice_notes", on);
     notify(MUSE_SETTING_VOICE_NOTES);
+}
+
+bool muse_settings_tts_volcano(void)
+{
+    bool enabled;
+    LOCKED(enabled = s.tts_volcano);
+    return enabled;
+}
+
+bool muse_settings_tts_volcano_key_set(void)
+{
+    bool set;
+    LOCKED(set = s.tts_key[0] != '\0');
+    return set;
+}
+
+void muse_settings_tts_volcano_key(char out[MUSE_TTS_API_KEY_MAX + 1])
+{
+    LOCKED(strlcpy(out, s.tts_key, MUSE_TTS_API_KEY_MAX + 1));
+}
+
+esp_err_t muse_settings_set_tts_volcano(bool enabled)
+{
+    esp_err_t err = ESP_OK;
+    LOCKED({
+        err = nvs_set_u8(s_nvs, "tts_volcano", enabled);
+        if (err == ESP_OK) err = nvs_commit(s_nvs);
+        if (err == ESP_OK) s.tts_volcano = enabled;
+    });
+    if (err == ESP_OK) notify(MUSE_SETTING_TTS);
+    return err;
+}
+
+esp_err_t muse_settings_set_tts_volcano_key(const char *key)
+{
+    if (!key || strlen(key) > MUSE_TTS_API_KEY_MAX) return ESP_ERR_INVALID_ARG;
+    esp_err_t err = ESP_OK;
+    LOCKED({
+        err = nvs_set_str(s_nvs, "tts_key", key);
+        if (err == ESP_OK) err = nvs_commit(s_nvs);
+        if (err == ESP_OK) strlcpy(s.tts_key, key, sizeof(s.tts_key));
+    });
+    if (err == ESP_OK) notify(MUSE_SETTING_TTS);
+    return err;
 }
 
 #if CONFIG_MUSE_APP_VIEW

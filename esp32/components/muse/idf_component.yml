@@ -32,11 +32,9 @@ dependencies:
     version: "^1.23"
     rules:
       - if: '$CONFIG{MUSE_AVATAR_DEPS} == "y"'
-  # Optional software echo cancellation on ESP32-S3 voice boards.
-  espressif/esp-sr:
-    version: "==2.5.2"
-    rules:
-      - if: "$CONFIG{MUSE_VOICE_AEC_SR} == \"y\""
+  # ESP32-S3 AEC and offline Chinese TTS share this reviewed ESP-SR ABI.
+  # Kept unconditional because CMake requirements are resolved before Kconfig.
+  espressif/esp-sr: "==2.5.2"
   # Video over Wi-Fi announces itself with it (muse_video_wifi.c).
   espressif/mdns:
     version: "^1.8"

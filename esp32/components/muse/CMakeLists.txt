@@ -317,6 +317,9 @@ list(APPEND muse_priv_requires esp_http_server)
 # 2026-11-29: tinfl's Huffman path corrupted the PSRAM heap on the
 # first call of every Huffman-coded PNG. Same reason as above.
 list(APPEND muse_priv_requires zlib)
+# Offline Chinese TTS and optional S3 AEC use ESP-SR. The registry rules decide
+# whether it is downloaded; listing it here gives this component its headers/libs.
+list(APPEND muse_priv_requires esp-sr)
 # The P4 camera's JPEG encoder; Kconfig is not loaded yet when requirements expand.
 if(IDF_TARGET STREQUAL "esp32p4")
     list(APPEND muse_priv_requires esp_driver_jpeg)
@@ -340,6 +343,21 @@ idf_component_register(
     REQUIRES esp_driver_gpio esp_driver_i2c
     PRIV_REQUIRES ${muse_priv_requires}
 )
+
+# ESP-SR packages the synthesis code but not a selected voice corpus. Flash the
+# Xiaole corpus into its dedicated partition; this does not erase NVS.
+if(CONFIG_MUSE_TTS_LOCAL)
+    set(muse_voice_data "${PROJECT_DIR}/managed_components/espressif__esp-sr/esp-tts/esp_tts_chinese/esp_tts_voice_data_xiaole.dat")
+    add_custom_target(muse_voice_data ALL DEPENDS "${muse_voice_data}")
+    add_dependencies(flash muse_voice_data)
+    partition_table_get_partition_info(size "--partition-name voice_data" "size")
+    partition_table_get_partition_info(offset "--partition-name voice_data" "offset")
+    if("${size}" AND "${offset}")
+        esptool_py_flash_to_partition(flash "voice_data" "${muse_voice_data}")
+    else()
+        message(FATAL_ERROR "MUSE_TTS_LOCAL requires a voice_data partition")
+    endif()
+endif()
 
 if(CONFIG_MUSE_UI_FREEINK)
     # FreeInk's board profile, for the panel and its pins. PUBLIC: FreeInk's

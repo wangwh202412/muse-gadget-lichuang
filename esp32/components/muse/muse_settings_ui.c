@@ -109,7 +109,7 @@ static bool s_proxy_saving;
 #if CONFIG_MUSE_UI_THEME
 static lv_obj_t *s_appearance,*s_appearance_mode,*s_home_appearance,*s_appearance_status;
 #endif
-static lv_obj_t *s_home, *s_wifi, *s_hatch, *s_ble, *s_sound, *s_sleep, *s_battery, *s_power, *s_text;
+static lv_obj_t *s_home, *s_wifi, *s_hatch, *s_ble, *s_sound, *s_brightness, *s_tts, *s_sleep, *s_battery, *s_power, *s_text;
 #if CONFIG_MUSE_AVATAR_SYNC
 static lv_obj_t *s_avatar, *s_avatar_source, *s_avatar_status, *s_home_avatar, *s_avatar_refresh;
 #endif
@@ -125,7 +125,7 @@ typedef struct {
 } page_t;
 
 /* Home values. */
-static lv_obj_t *s_home_wifi, *s_home_hatch, *s_home_ble, *s_home_sound, *s_home_sleep, *s_home_battery, *s_about;
+static lv_obj_t *s_home_wifi, *s_home_hatch, *s_home_ble, *s_home_sound, *s_home_brightness, *s_home_tts, *s_home_sleep, *s_home_battery, *s_about;
 #if CONFIG_MUSE_VIDEO
 static lv_obj_t *s_home_camera;
 #endif
@@ -156,6 +156,9 @@ static lv_obj_t *s_notes_sw;
 #endif
 static lv_obj_t *s_spk_sw, *s_vol_val, *s_vol_sl, *s_gain_val, *s_gain_sl, *s_bright_val, *s_bright_sl, *s_mic_bar, *s_mic_val;
 static lv_obj_t *s_text_val, *s_text_sl;
+#if CONFIG_MUSE_TTS_LOCAL
+static lv_obj_t *s_tts_local_row, *s_tts_volcano_row, *s_tts_local_check, *s_tts_volcano_check, *s_tts_key_val;
+#endif
 #if CONFIG_MUSE_WAKEWORD_ENABLE
 static lv_obj_t *s_wake_sw;
 #endif
@@ -580,7 +583,7 @@ static lv_obj_t *info_row(lv_obj_t *list, const char *text)
 
 static void drop(lv_obj_t *p)
 {
-    lv_obj_t **const pages[] = { &s_wifi, &s_hatch, &s_ble, &s_sound, &s_sleep, &s_battery, &s_power, &s_text, &s_proxy,
+    lv_obj_t **const pages[] = { &s_wifi, &s_hatch, &s_ble, &s_sound, &s_brightness, &s_tts, &s_sleep, &s_battery, &s_power, &s_text, &s_proxy,
 #if CONFIG_MUSE_HOME_PAGE
         &s_city,
 #endif
@@ -1415,6 +1418,33 @@ static void on_speaker_sw(lv_event_t *e)
     muse_settings_set_speaker_on(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
 }
 
+#if CONFIG_MUSE_TTS_LOCAL
+static void update_tts_rows(void)
+{
+    bool volcano = muse_settings_tts_volcano();
+    if (s_tts_local_check) lv_obj_set_state(s_tts_local_check, LV_STATE_CHECKED, !volcano);
+    if (s_tts_volcano_check) lv_obj_set_state(s_tts_volcano_check, LV_STATE_CHECKED, volcano);
+    if (s_tts_key_val) set_text(s_tts_key_val, muse_settings_tts_volcano_key_set() ? "Saved" : "Not set");
+}
+
+static void on_tts_choice(lv_event_t *e)
+{
+    bool volcano = (intptr_t)lv_event_get_user_data(e) != 0;
+    if (muse_settings_set_tts_volcano(volcano) == ESP_OK) update_tts_rows();
+}
+
+static void on_tts_key(const char *key)
+{
+    if (muse_settings_set_tts_volcano_key(key) == ESP_OK) update_tts_rows();
+}
+
+static void on_tts_key_row(lv_event_t *e)
+{
+    (void)e;
+    open_text("Volcano API key", "", true, MUSE_TTS_API_KEY_MAX, "Paste API key", on_tts_key, s_tts);
+}
+#endif
+
 #if CONFIG_MUSE_BOARD_M5STACK_STOPWATCH_FAMILY && CONFIG_MUSE_REALTIME_VOICE
 static void on_notes_sw(lv_event_t *e)
 {
@@ -1496,17 +1526,33 @@ static void text_size_row(lv_obj_t *list)
     set_text(s_text_val, TEXT_SIZE_NAMES[muse_settings_text_size()]);
 }
 
+static void build_brightness_page(lv_obj_t *tile)
+{
+    lv_obj_t *list;
+    s_brightness = page(tile, "BRIGHTNESS", true, &list);
+    s_bright_sl = slider(list, "Brightness", 10, 100, muse_settings_brightness(), &s_bright_val, on_bright);
+    set_val(s_bright_val, "%d%%", muse_settings_brightness());
+    text_size_row(list);
+}
+
+#if CONFIG_MUSE_TTS_LOCAL
+static void build_tts_page(lv_obj_t *tile)
+{
+    lv_obj_t *list;
+    s_tts = page(tile, "MUSE REPLY VOICE", true, &list);
+    note(list, "Choose the voice Muse uses for spoken replies.");
+    s_tts_local_row = row(list, NULL, "ESP32 local Chinese", &s_tts_local_check, on_tts_choice, (void *)0);
+    note(list, "Offline Chinese TTS. No network or API key.");
+    s_tts_volcano_row = row(list, NULL, "Volcano TTS", &s_tts_volcano_check, on_tts_choice, (void *)1);
+    row(list, LV_SYMBOL_EDIT, "Volcano API key", &s_tts_key_val, on_tts_key_row, NULL);
+    note(list, "The Volcano key is saved only on this device.");
+    update_tts_rows();
+}
+#endif
+
 static void build_sound_page(lv_obj_t *tile)
 {
     lv_obj_t *list;
-    if (screen_only()) {
-        /* No speaker or mic: the page is just the screen's brightness. */
-        s_sound = page(tile, "SCREEN", true, &list);
-        s_bright_sl = slider(list, "Brightness", 10, 100, muse_settings_brightness(), &s_bright_val, on_bright);
-        set_val(s_bright_val, "%d%%", muse_settings_brightness());
-        text_size_row(list);
-        return;
-    }
     s_sound = page(tile, "SOUND", true, &list);
 #if CONFIG_MUSE_BOARD_M5STACK_STOPWATCH_FAMILY && CONFIG_MUSE_REALTIME_VOICE
     s_notes_sw = switch_row(list, "Voice notes", muse_settings_voice_notes(), on_notes_sw);
@@ -1548,13 +1594,6 @@ static void build_sound_page(lv_obj_t *tile)
     note(list, "Holding the talk button also takes a photo, which goes to Muse with your voice note.");
 #endif
 
-    if (!muse_board->epaper) {
-        s_bright_sl = slider(list, "Brightness", 10, 100, muse_settings_brightness(), &s_bright_val, on_bright);
-        set_val(s_bright_val, "%d%%", muse_settings_brightness());
-    }
-    if (!muse_board->epaper) {
-        text_size_row(list);
-    }
     if (s_vol_val) set_val(s_vol_val, "%d%%", muse_settings_volume());
     set_val(s_gain_val, "%d dB", muse_settings_mic_gain() / 3 * 3);
 }
@@ -1564,6 +1603,9 @@ static void tick_sound(void)
     if (screen_only()) {
         return;
     }
+#if CONFIG_MUSE_TTS_LOCAL
+    update_tts_rows();
+#endif
     /* The avatar's volume gesture (or phone) may have changed the setting
      * since this slider was built. Never overwrite an in-progress preview. */
     if (s_vol_sl && !lv_slider_is_dragged(s_vol_sl)) {
@@ -2019,6 +2061,10 @@ static const page_t WIFI = { &s_wifi, build_wifi_page };
 static const page_t HATCH = { &s_hatch, build_hatch_page };
 static const page_t BLE = { &s_ble, build_ble_page };
 static const page_t SOUND = { &s_sound, build_sound_page };
+static const page_t BRIGHTNESS = { &s_brightness, build_brightness_page };
+#if CONFIG_MUSE_TTS_LOCAL
+static const page_t TTS = { &s_tts, build_tts_page };
+#endif
 static const page_t SLEEP = { &s_sleep, build_sleep_page };
 #if CONFIG_MUSE_HOME_PAGE
 static const page_t CITY = { &s_city, build_city_page };
@@ -2074,9 +2120,11 @@ static void build_home(lv_obj_t *tile)
     row(list, LV_SYMBOL_WIFI, "Wi-Fi", &s_home_wifi, on_nav, (void *)&WIFI);
     row(list, LV_SYMBOL_HOME, "Muse", &s_home_hatch, on_nav, (void *)&HATCH);
     row(list, LV_SYMBOL_BLUETOOTH, "Bluetooth", &s_home_ble, on_nav, (void *)&BLE);
-    if (screen_only()) {
-        row(list, LV_SYMBOL_IMAGE, "Screen", &s_home_sound, on_nav, (void *)&SOUND);
-    } else {
+    row(list, LV_SYMBOL_IMAGE, "Brightness", &s_home_brightness, on_nav, (void *)&BRIGHTNESS);
+#if CONFIG_MUSE_TTS_LOCAL
+    row(list, LV_SYMBOL_VOLUME_MAX, "Muse reply voice", &s_home_tts, on_nav, (void *)&TTS);
+#endif
+    if (!screen_only()) {
         row(list, LV_SYMBOL_VOLUME_MAX, "Sound", &s_home_sound, on_nav, (void *)&SOUND);
     }
     row(list, LV_SYMBOL_EYE_CLOSE, "Sleep", &s_home_sleep, on_nav, (void *)&SLEEP);
@@ -2122,13 +2170,15 @@ static void tick_home(void)
     muse_ble_status(&b);
     set_text(s_home_ble, b.state == MUSE_BLE_OFF ? "Off" : (b.state == MUSE_BLE_CONNECTED ? "Connected" : "On"));
 
-    if (screen_only()) {
-        set_val(s_home_sound, "%d%%", muse_settings_brightness());
-    } else if (!muse_board->audio_init) {
+    set_val(s_home_brightness, "%d%%", muse_settings_brightness());
+#if CONFIG_MUSE_TTS_LOCAL
+    set_text(s_home_tts, muse_settings_tts_volcano() ? "Volcano TTS" : "ESP32 local Chinese");
+#endif
+    if (!screen_only() && !muse_board->audio_init) {
         set_text(s_home_sound, muse_board->mic_init ? "Mic only" : "No audio");
-    } else if (muse_settings_speaker_on()) {
+    } else if (!screen_only() && muse_settings_speaker_on()) {
         set_val(s_home_sound, "Vol %d%%", muse_settings_volume());
-    } else {
+    } else if (!screen_only()) {
         set_text(s_home_sound, "Muted");
     }
     set_text(s_home_sleep, sleep_name(muse_settings_sleep_s()));

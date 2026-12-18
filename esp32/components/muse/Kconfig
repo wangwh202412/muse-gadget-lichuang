@@ -927,22 +927,14 @@ endif
             about half a second at 2 Mb/s, enough for a keyframe and the
             frames behind it.
 
-    config MUSE_TTS_VOLCANO_API_KEY
-        string "Volcano TTS API key (spoken replies; empty = text only)"
-        default ""
+    config MUSE_TTS_LOCAL
+        bool "Offline Chinese TTS"
+        depends on IDF_TARGET_ESP32S3
+        default n
         help
-            When set, chat replies are spoken through Volcano Engine's
-            seed-tts-2.0 unidirectional HTTP API (X-Api-Key auth, new
-            console) from start_tts in muse_chat_session.cpp. Empty keeps
-            the stock behaviour: replies are text shown at reading pace.
-
-    config MUSE_TTS_VOLCANO_RESOURCE_ID
-        string "Volcano TTS resource id"
-        default "seed-tts-2.0"
-
-    config MUSE_TTS_VOLCANO_SPEAKER
-        string "Volcano TTS speaker"
-        default "zh_female_xiaohe_uranus_bigtts"
+            Includes Espressif ESP-SR's offline Chinese TTS. The selected
+            board must provide a voice_data FAT partition for the voice corpus.
+            Users choose between this voice and Volcano TTS in Settings.
 
     config MUSE_HOME_PAGE
         bool "Home page: clock and weather as the idle tile"
